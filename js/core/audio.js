@@ -18,6 +18,10 @@ export const playModeTexts = {
 const audioUrlMemoryCache = new Map();
 const AUDIO_URL_CACHE_TTL = 15 * 60 * 1000;
 
+// 播放失败自动重试次数（不含首次尝试），并带短延迟避免瞬时风暴
+const MAX_PLAY_RETRIES = 2;
+const PLAY_RETRY_DELAY_MS = 500;
+
 export const APPLE_SVG_ICONS = {
     play: `<svg class="apple-svg-icon icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13a1.5 1.5 0 0 0 2.3 1.28l10.5-6.5a1.5 1.5 0 0 0 0-2.56L9.3 4.22A1.5 1.5 0 0 0 7 5.5z"/></svg>`,
     pause: `<svg class="apple-svg-icon icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1zm11 0a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1z"/></svg>`,
@@ -272,7 +276,9 @@ export function cancelPendingPlayback() {
 
 export async function playSong(song, options = {}, state, dom, callbacks = {}, debugLogger = null) {
     const myToken = ++currentPlaybackToken;
-    const { autoplay = true, startTime = 0, preserveProgress = false, isRetry = false } = options;
+    const { autoplay = true, startTime = 0, preserveProgress = false } = options;
+    const retryCount = Number(options.retryCount ?? (options.isRetry ? 1 : 0));
+    const isRetry = retryCount > 0;
 
     state.audioReadyForPalette = false;
 
@@ -410,9 +416,18 @@ export async function playSong(song, options = {}, state, dom, callbacks = {}, d
                 playPromise.catch(async error => {
                     console.error('播放失败:', error);
                     log(`[音频异常] 播放失败: ${error?.message || error}`);
-                    if (!isRetry) {
+                    if (myToken !== currentPlaybackToken) {
+                        return;
+                    }
+                    if (retryCount < MAX_PLAY_RETRIES) {
+                        const nextRetryCount = retryCount + 1;
+                        log(`[音频重试] 第 ${nextRetryCount} 次自动重试播放 (${error?.name || 'Error'})`);
+                        await new Promise(resolve => setTimeout(resolve, PLAY_RETRY_DELAY_MS * nextRetryCount));
+                        if (myToken !== currentPlaybackToken) {
+                            return;
+                        }
                         try {
-                            await playSong(song, { ...options, isRetry: true }, state, dom, callbacks, debugLogger);
+                            await playSong(song, { ...options, isRetry: true, retryCount: nextRetryCount }, state, dom, callbacks, debugLogger);
                         } catch (retryError) {
                             showNotification('播放失败，请检查网络连接', 'error', dom);
                         }
@@ -436,8 +451,11 @@ export async function playSong(song, options = {}, state, dom, callbacks = {}, d
         }
     } catch (error) {
         console.error('播放歌曲失败:', error);
-        if (!isRetry) {
-            return playSong(song, { ...options, isRetry: true }, state, dom, callbacks, debugLogger);
+        if (retryCount < MAX_PLAY_RETRIES) {
+            const nextRetryCount = retryCount + 1;
+            log(`[音频重试] 第 ${nextRetryCount} 次自动重试加载 (${error?.message || error})`);
+            await new Promise(resolve => setTimeout(resolve, PLAY_RETRY_DELAY_MS * nextRetryCount));
+            return playSong(song, { ...options, isRetry: true, retryCount: nextRetryCount }, state, dom, callbacks, debugLogger);
         }
         throw error;
     } finally {

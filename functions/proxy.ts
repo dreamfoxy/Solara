@@ -3,8 +3,9 @@ const KUWO_HOST_PATTERN = /(^|\.)kuwo\.cn$/i;
 const SAFE_RESPONSE_HEADERS = ["content-type", "cache-control", "accept-ranges", "content-length", "content-range", "etag", "last-modified", "expires"];
 
 const BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const MAX_UPSTREAM_ATTEMPTS = 4;
+const MAX_UPSTREAM_ATTEMPTS = 8;
 const RETRY_BASE_DELAY_MS = 350;
+const RETRY_MAX_DELAY_MS = 1200;
 
 function createCorsHeaders(init?: Headers): Headers {
   const headers = new Headers();
@@ -95,7 +96,7 @@ async function fetchUpstreamWithRetry(apiUrl: URL): Promise<{ upstream: Response
     }
 
     if (attempt < MAX_UPSTREAM_ATTEMPTS) {
-      await sleep(RETRY_BASE_DELAY_MS * attempt);
+      await sleep(Math.min(RETRY_BASE_DELAY_MS * attempt, RETRY_MAX_DELAY_MS));
     }
   }
 

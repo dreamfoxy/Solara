@@ -1,5 +1,5 @@
 export async function onRequest(): Promise<Response> {
-  const targets = ["https://solara-meting.dreamfoxy.workers.dev/?x=1"];
+  const targets = ["https://solara-meting.dreamfoxy.workers.dev/?x=1","https://meting.liveling.top/health","https://example.com"];
   const out: any[] = [];
   for (const t of targets) {
     try {

@@ -10,7 +10,7 @@ const RETRY_MAX_DELAY_MS = 1200;
 // 备用音源：标准 Meting 协议。GD 音乐台宕机/被拦截时自动切换。
 // 第一顺位为自建 Worker（自有可控），其后为公共服务兜底。
 const FALLBACK_PROVIDERS = [
-  { name: "自建 Meting", baseUrl: "https://solara-meting.dreamfoxy.dpdns.org/api", supportsSearch: true },
+  { name: "自建 Meting", baseUrl: "https://solara-meting.dreamfoxy.workers.dev/api", supportsSearch: true },
   { name: "meting.liveling.top", baseUrl: "https://meting.liveling.top/api", supportsSearch: true },
   { name: "163.hyc.moe", baseUrl: "https://163.hyc.moe/api", supportsSearch: false },
 ];

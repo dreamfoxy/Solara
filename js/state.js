@@ -1,5 +1,6 @@
 /**
  * Solara 全局响应式状态机单例与自洽性检查
+ * 多用户改造：增加 userId / token / isAuthenticated 字段
  */
 
 import {
@@ -16,10 +17,16 @@ import {
     safeRemoveLocalStorage,
     parseJSON,
     cloneSearchResults,
-    sanitizeStoredSearchState
+    sanitizeStoredSearchState,
+    getUserId,
+    getToken
 } from "./core/storage.js";
 
-// 1. 初始化读取本地缓存状态
+// 1. 读取登录身份（优先内存，其次 localStorage）
+const savedUserId = getUserId();
+const savedToken = getToken();
+
+// 2. 初始化读取本地缓存状态（已在 storage.js 中按 user_id 隔离 key）
 const savedPlaylistSongs = (() => {
     const stored = safeGetLocalStorage("playlistSongs");
     const playlist = parseJSON(stored, []);
@@ -117,8 +124,13 @@ const savedRadarSettings = (() => {
     return { genres: [...DEFAULT_RADAR_GENRES] };
 })();
 
-// 2. 构建状态单例
+// 3. 构建状态单例
 export const state = {
+    // 多用户身份
+    userId: savedUserId || null,
+    token: savedToken || null,
+    isAuthenticated: Boolean(savedUserId && savedToken),
+
     radarSettings: savedRadarSettings,
     onlineSongs: [],
     searchResults: cloneSearchResults(savedLastSearchState?.results) || [],
@@ -127,7 +139,7 @@ export const state = {
     currentAudioUrl: null,
     lyricsData: [],
     currentLyricLine: -1,
-    currentPlaylist: savedCurrentPlaylist, // 'online', 'search', or 'playlist'
+    currentPlaylist: savedCurrentPlaylist,
     searchPage: savedLastSearchState?.page || 1,
     searchKeyword: savedLastSearchState?.keyword || "",
     searchSource: savedLastSearchState ? savedLastSearchState.source : savedSearchSource,
@@ -189,10 +201,10 @@ export function validateStateConsistency(dom = null, callbacks = {}) {
         state.currentTrackIndex = -1;
         state.currentAudioUrl = null;
         state.currentPlaybackTime = 0;
-        
+
         safeRemoveLocalStorage("currentSong", { skipRemote: true });
         safeSetLocalStorage("currentTrackIndex", "-1", { skipRemote: true });
-        
+
         if (dom) {
             if (dom.currentSongTitle) dom.currentSongTitle.textContent = "选择一首歌曲开始播放";
             if (dom.currentSongArtist) dom.currentSongArtist.textContent = "未知艺术家";

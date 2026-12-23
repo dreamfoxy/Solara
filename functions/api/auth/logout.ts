@@ -1,4 +1,4 @@
-import { jsonResponse } from "../_utils/response.ts";
+import { jsonResponse } from "../../_utils/response.ts";
 
 export async function onRequestPost(context: any): Promise<Response> {
   return jsonResponse({

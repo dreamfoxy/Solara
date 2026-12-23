@@ -1,6 +1,6 @@
-import { jsonResponse } from "../_utils/response.ts";
-import { hashPassword } from "../_utils/crypto.ts";
-import { getDb } from "../_utils/db.ts";
+import { jsonResponse } from "../../_utils/response.ts";
+import { hashPassword } from "../../_utils/crypto.ts";
+import { getDb } from "../../_utils/db.ts";
 
 type RegisterBody = {
   username?: string;

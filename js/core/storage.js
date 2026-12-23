@@ -1,5 +1,6 @@
 /**
- * Solara 本地与云端持久化存储层 (LocalStorage + Cloudflare D1 / SQLite Storage API)
+ * Solara 本地与云端持久化存储层 (LocalStorage + 多用户云端存储 API)
+ * 多用户改造：所有远程请求携带 JWT token，本地 localStorage key 按 user_id 隔离
  */
 
 import {
@@ -10,6 +11,8 @@ import {
 } from "../constants.js";
 
 let remoteSyncEnabled = false;
+let currentUserId = null;
+let currentToken = null;
 
 export function setRemoteSyncEnabled(enabled) {
     remoteSyncEnabled = Boolean(enabled);
@@ -17,6 +20,80 @@ export function setRemoteSyncEnabled(enabled) {
 
 export function isRemoteSyncEnabled() {
     return remoteSyncEnabled;
+}
+
+/** 用户身份相关 */
+export function setUserIdentity({ userId, token }) {
+    currentUserId = userId || null;
+    currentToken = token || null;
+    if (currentUserId) {
+        localStorage.setItem("solara_userId", currentUserId);
+    }
+    if (currentToken) {
+        localStorage.setItem("solara_token", currentToken);
+    }
+}
+
+export function getUserId() {
+    if (currentUserId) return currentUserId;
+    try {
+        return localStorage.getItem("solara_userId");
+    } catch { return null; }
+}
+
+export function getToken() {
+    if (currentToken) return currentToken;
+    try {
+        return localStorage.getItem("solara_token");
+    } catch { return null; }
+}
+
+export function clearUserIdentity() {
+    currentUserId = null;
+    currentToken = null;
+    try {
+        localStorage.removeItem("solara_userId");
+        localStorage.removeItem("solara_token");
+    } catch {}
+}
+
+/** 带 user_id 前缀的本地存储 key */
+function userPrefixedKey(key) {
+    const userId = getUserId();
+    return userId ? `user_${userId}_${key}` : key;
+}
+
+export function safeGetLocalStorage(key) {
+    try {
+        return localStorage.getItem(userPrefixedKey(key));
+    } catch (error) {
+        console.warn(`读取本地存储失败: ${key}`, error);
+        return null;
+    }
+}
+
+export function safeSetLocalStorage(key, value, options = {}) {
+    const { skipRemote = false } = options;
+    try {
+        localStorage.setItem(userPrefixedKey(key), value);
+    } catch (error) {
+        console.warn(`写入本地存储失败: ${key}`, error);
+    }
+    if (!skipRemote && remoteSyncEnabled && shouldSyncStorageKey(key)) {
+        persistStorageItems({ [key]: value });
+    }
+}
+
+export function safeRemoveLocalStorage(key, options = {}) {
+    const { skipRemote = false } = options;
+    try {
+        localStorage.removeItem(userPrefixedKey(key));
+    } catch (error) {
+        console.warn(`移除本地存储失败: ${key}`, error);
+    }
+    if (!skipRemote && remoteSyncEnabled && shouldSyncStorageKey(key)) {
+        removePersistentItems([key]);
+    }
 }
 
 export function createPersistentStorageClient() {
@@ -31,7 +108,10 @@ export function createPersistentStorageClient() {
             try {
                 const url = new URL(REMOTE_STORAGE_ENDPOINT, window.location.origin);
                 url.searchParams.set("status", "1");
-                const response = await fetch(url.toString(), { method: "GET" });
+                const response = await fetch(url.toString(), {
+                    method: "GET",
+                    headers: buildAuthHeaders(),
+                });
                 if (!response.ok) {
                     return false;
                 }
@@ -46,6 +126,15 @@ export function createPersistentStorageClient() {
         return availabilityPromise;
     };
 
+    const buildAuthHeaders = () => {
+        const headers = { "Content-Type": "application/json" };
+        const token = getToken();
+        if (token) {
+            headers["Authorization"] = `Bearer ${token}`;
+        }
+        return headers;
+    };
+
     const getItems = async (keys = []) => {
         const available = await checkAvailability();
         if (!available || !Array.isArray(keys) || keys.length === 0) {
@@ -54,7 +143,10 @@ export function createPersistentStorageClient() {
         try {
             const url = new URL(REMOTE_STORAGE_ENDPOINT, window.location.origin);
             url.searchParams.set("keys", keys.join(","));
-            const response = await fetch(url.toString(), { method: "GET" });
+            const response = await fetch(url.toString(), {
+                method: "GET",
+                headers: buildAuthHeaders(),
+            });
             if (!response.ok) {
                 return null;
             }
@@ -73,7 +165,7 @@ export function createPersistentStorageClient() {
         try {
             await fetch(REMOTE_STORAGE_ENDPOINT, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: buildAuthHeaders(),
                 body: JSON.stringify({ data: items }),
             });
             return true;
@@ -91,12 +183,12 @@ export function createPersistentStorageClient() {
         try {
             await fetch(REMOTE_STORAGE_ENDPOINT, {
                 method: "DELETE",
-                headers: { "Content-Type": "application/json" },
+                headers: buildAuthHeaders(),
                 body: JSON.stringify({ keys }),
             });
             return true;
         } catch (error) {
-            console.warn("删除远程存储数据失败", error);
+            console.warn("删除远程存储失败", error);
             return false;
         }
     };
@@ -135,6 +227,11 @@ export function removePersistentItems(keys = []) {
 
 export function syncLocalDataToCloud() {
     if (!remoteSyncEnabled) return;
+    const userId = getUserId();
+    if (!userId) {
+        console.warn("未登录，跳过云端同步");
+        return;
+    }
     const itemsToUpload = {};
     for (const key of STORAGE_KEYS_TO_SYNC) {
         const val = safeGetLocalStorage(key);
@@ -144,39 +241,6 @@ export function syncLocalDataToCloud() {
     }
     if (Object.keys(itemsToUpload).length > 0) {
         persistStorageItems(itemsToUpload);
-    }
-}
-
-export function safeGetLocalStorage(key) {
-    try {
-        return localStorage.getItem(key);
-    } catch (error) {
-        console.warn(`读取本地存储失败: ${key}`, error);
-        return null;
-    }
-}
-
-export function safeSetLocalStorage(key, value, options = {}) {
-    const { skipRemote = false } = options;
-    try {
-        localStorage.setItem(key, value);
-    } catch (error) {
-        console.warn(`写入本地存储失败: ${key}`, error);
-    }
-    if (!skipRemote && remoteSyncEnabled && shouldSyncStorageKey(key)) {
-        persistStorageItems({ [key]: value });
-    }
-}
-
-export function safeRemoveLocalStorage(key, options = {}) {
-    const { skipRemote = false } = options;
-    try {
-        localStorage.removeItem(key);
-    } catch (error) {
-        console.warn(`移除本地存储失败: ${key}`, error);
-    }
-    if (!skipRemote && remoteSyncEnabled && shouldSyncStorageKey(key)) {
-        removePersistentItems([key]);
     }
 }
 

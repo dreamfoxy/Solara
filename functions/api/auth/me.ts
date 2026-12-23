@@ -1,4 +1,4 @@
-import { jsonResponse } from "../_utils/response.ts";
+import { jsonResponse } from "../../_utils/response.ts";
 
 // 获取当前登录用户信息（从中间件已注入的 context.user 读取）
 export async function onRequestGet(context: any): Promise<Response> {

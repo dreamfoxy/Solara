@@ -1,12 +1,11 @@
+import { jsonResponse } from "../_utils/response.ts";
+import { getDb } from "../_utils/db.ts";
+
 const JSON_HEADERS = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-};
-
-type Env = {
-  DB?: D1Database;
 };
 
 type StorageData = Record<string, string | null>;
@@ -30,17 +29,6 @@ const TABLES = {
 
 type TableName = (typeof TABLES)[keyof typeof TABLES];
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: JSON_HEADERS,
-  });
-}
-
-function hasD1(env: Env): env is Required<Env> {
-  return Boolean(env.DB && typeof env.DB.prepare === "function");
-}
-
 function getTableForKey(key: string): TableName {
   if (FAVORITE_KEYS.has(key)) {
     return TABLES.favorites;
@@ -48,24 +36,29 @@ function getTableForKey(key: string): TableName {
   return TABLES.playback;
 }
 
-async function ensureTables(env: Env): Promise<void> {
-  if (!hasD1(env)) {
-    return;
-  }
-  const createStatements = [
-    env.DB.prepare(
-      "CREATE TABLE IF NOT EXISTS playback_store (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+async function ensureTables(db: any): Promise<void> {
+  if (!db) return;
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"
     ),
-    env.DB.prepare(
-      "CREATE TABLE IF NOT EXISTS favorites_store (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS playback_store (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, key))"
     ),
-  ];
-  await env.DB.batch(createStatements);
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS favorites_store (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, key))"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_playback_user ON playback_store(user_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites_store(user_id)"),
+  ]);
 }
 
-async function handleGet(request: Request, env: Env): Promise<Response> {
+async function handleGet(request: Request, context: any): Promise<Response> {
+  const { env } = context;
+  const db = getDb(env);
   const url = new URL(request.url);
-  if (!hasD1(env)) {
+
+  if (!db) {
     return jsonResponse({ d1Available: false, data: {} });
   }
 
@@ -74,16 +67,22 @@ async function handleGet(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ d1Available: true });
   }
 
+  await ensureTables(db);
+
+  const userId = (context as any).user?.id;
+  if (!userId) {
+    return jsonResponse({ error: "Not authenticated" }, 401);
+  }
+
   const keysParam = url.searchParams.get("keys") || "";
   const keys = keysParam
     .split(",")
     .map((key) => key.trim())
     .filter(Boolean);
 
-  await ensureTables(env);
-
   const data: StorageData = {};
   let rows: Array<{ key: string; value: string | null }> = [];
+
   if (keys.length > 0) {
     const groupedKeys = keys.reduce(
       (acc, key) => {
@@ -98,9 +97,9 @@ async function handleGet(request: Request, env: Env): Promise<Response> {
     for (const [table, tableKeys] of Object.entries(groupedKeys)) {
       if (tableKeys.length === 0) continue;
       const placeholders = tableKeys.map(() => "?").join(",");
-      const statement = env.DB.prepare(
-        `SELECT key, value FROM ${table} WHERE key IN (${placeholders})`
-      ).bind(...tableKeys);
+      const statement = db.prepare(
+        `SELECT key, value FROM ${table} WHERE user_id = ? AND key IN (${placeholders})`
+      ).bind(userId, ...tableKeys);
       const result = await statement.all();
       const rowsResult = (result as any).results || result.results || [];
       results.push(...rowsResult);
@@ -110,12 +109,12 @@ async function handleGet(request: Request, env: Env): Promise<Response> {
       data[key] = null;
     });
   } else {
-    const playbackResult = await env.DB.prepare(
-      "SELECT key, value FROM playback_store"
-    ).all();
-    const favoriteResult = await env.DB.prepare(
-      "SELECT key, value FROM favorites_store"
-    ).all();
+    const playbackResult = await db.prepare(
+      `SELECT key, value FROM playback_store WHERE user_id = ?`
+    ).bind(userId).all();
+    const favoriteResult = await db.prepare(
+      `SELECT key, value FROM favorites_store WHERE user_id = ?`
+    ).bind(userId).all();
     rows = [
       ...(((playbackResult as any).results || playbackResult.results || []) as any[]),
       ...(((favoriteResult as any).results || favoriteResult.results || []) as any[]),
@@ -130,9 +129,17 @@ async function handleGet(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ d1Available: true, data });
 }
 
-async function handlePost(request: Request, env: Env): Promise<Response> {
-  if (!hasD1(env)) {
+async function handlePost(request: Request, context: any): Promise<Response> {
+  const { env } = context;
+  const db = getDb(env);
+
+  if (!db) {
     return jsonResponse({ d1Available: false, data: {} });
+  }
+
+  const userId = (context as any).user?.id;
+  if (!userId) {
+    return jsonResponse({ error: "Not authenticated" }, 401);
   }
 
   const body = (await request.json().catch(() => ({}))) as JsonBody;
@@ -147,9 +154,9 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ d1Available: true, updated: 0 });
   }
 
-  await ensureTables(env);
+  await ensureTables(db);
 
-  const groupedStatements: Record<string, D1PreparedStatement[]> = {
+  const groupedStatements: Record<string, any[]> = {
     [TABLES.playback]: [],
     [TABLES.favorites]: [],
   };
@@ -158,16 +165,16 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
     const storedValue = value == null ? "" : String(value);
     const table = getTableForKey(key);
     groupedStatements[table].push(
-      env.DB.prepare(
-        `INSERT INTO ${table} (key, value, updated_at) VALUES (?1, ?2, datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-      ).bind(key, storedValue)
+      db.prepare(
+        `INSERT INTO ${table} (user_id, key, value, updated_at) VALUES (?1, ?2, ?3, datetime('now')) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      ).bind(userId, key, storedValue)
     );
   });
 
   const batches: Promise<unknown>[] = [];
   Object.values(groupedStatements).forEach((statements) => {
     if (statements.length > 0) {
-      batches.push(env.DB.batch(statements));
+      batches.push(db.batch(statements));
     }
   });
 
@@ -175,9 +182,17 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ d1Available: true, updated: entries.length });
 }
 
-async function handleDelete(request: Request, env: Env): Promise<Response> {
-  if (!hasD1(env)) {
+async function handleDelete(request: Request, context: any): Promise<Response> {
+  const { env } = context;
+  const db = getDb(env);
+
+  if (!db) {
     return jsonResponse({ d1Available: false });
+  }
+
+  const userId = (context as any).user?.id;
+  if (!userId) {
+    return jsonResponse({ error: "Not authenticated" }, 401);
   }
 
   const body = (await request.json().catch(() => ({}))) as JsonBody;
@@ -189,9 +204,9 @@ async function handleDelete(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ d1Available: true, deleted: 0 });
   }
 
-  await ensureTables(env);
+  await ensureTables(db);
 
-  const groupedStatements: Record<string, D1PreparedStatement[]> = {
+  const groupedStatements: Record<string, any[]> = {
     [TABLES.playback]: [],
     [TABLES.favorites]: [],
   };
@@ -199,14 +214,14 @@ async function handleDelete(request: Request, env: Env): Promise<Response> {
   keys.forEach((key) => {
     const table = getTableForKey(key);
     groupedStatements[table].push(
-      env.DB.prepare(`DELETE FROM ${table} WHERE key = ?1`).bind(key)
+      db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND key = ?`).bind(userId, key)
     );
   });
 
   const batches: Promise<unknown>[] = [];
   Object.values(groupedStatements).forEach((statements) => {
     if (statements.length > 0) {
-      batches.push(env.DB.batch(statements));
+      batches.push(db.batch(statements));
     }
   });
 
@@ -215,7 +230,7 @@ async function handleDelete(request: Request, env: Env): Promise<Response> {
 }
 
 export async function onRequest(context: any): Promise<Response> {
-  const { request, env } = context;
+  const { request } = context;
   const method = (request.method || "GET").toUpperCase();
 
   if (method === "OPTIONS") {
@@ -223,16 +238,21 @@ export async function onRequest(context: any): Promise<Response> {
   }
 
   if (method === "GET") {
-    return handleGet(request, env);
+    return handleGet(request, context);
   }
 
   if (method === "POST") {
-    return handlePost(request, env);
+    return handlePost(request, context);
   }
 
   if (method === "DELETE") {
-    return handleDelete(request, env);
+    return handleDelete(request, context);
   }
 
   return jsonResponse({ error: "Method not allowed" }, 405);
+}
+
+// Vercel 入口（web-style fetch handler）
+export async function fetch(request: Request): Promise<Response> {
+  return onRequest({ request, env: process.env } as any);
 }

@@ -6,7 +6,12 @@ import { generateToken } from "../../_utils/jwt.ts";
 type LoginBody = {
   username?: string;
   password?: string;
+  rememberMe?: boolean;
 };
+
+// 记住我：7 天；否则会话级（浏览器关闭失效）
+const REMEMBER_DAYS = 7;
+const SESSION_HOURS = 48;
 
 export async function onRequestPost(context: any): Promise<Response> {
   const { request, env } = context;
@@ -23,6 +28,7 @@ export async function onRequestPost(context: any): Promise<Response> {
   }
 
   const { username, password } = body;
+  const rememberMe = Boolean(body.rememberMe);
   if (!username || !password) {
     return jsonResponse({ error: "Username and password are required" }, 400);
   }
@@ -40,8 +46,11 @@ export async function onRequestPost(context: any): Promise<Response> {
     return jsonResponse({ error: "Invalid username or password" }, 401);
   }
 
+  const maxAge = rememberMe ? REMEMBER_DAYS * 24 * 60 * 60 : null;
+  const expSeconds = rememberMe ? REMEMBER_DAYS * 24 * 60 * 60 : SESSION_HOURS * 60 * 60;
+
   const token = await generateToken(
-    { userId: user.id, username: user.username, exp: Math.floor(Date.now() / 1000) + 48 * 60 * 60 },
+    { userId: user.id, username: user.username, exp: Math.floor(Date.now() / 1000) + expSeconds },
     env.JWT_SECRET || ""
   );
 
@@ -50,11 +59,17 @@ export async function onRequestPost(context: any): Promise<Response> {
     `Path=/`,
     `HttpOnly`,
     `SameSite=Lax`,
-    `Max-Age=${48 * 60 * 60}`,
   ];
+  // 记住我才写 Max-Age；否则为会话 cookie
+  if (maxAge) {
+    cookieSegments.push(`Max-Age=${maxAge}`);
+  }
 
   return jsonResponse({
     success: true,
+    token: token,
+    rememberMe: rememberMe,
+    expiresIn: rememberMe ? maxAge : null,
     user: { id: user.id, username: user.username }
   }, 200, {
     "Set-Cookie": cookieSegments.join("; "),

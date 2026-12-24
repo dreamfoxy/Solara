@@ -1,6 +1,9 @@
+import { verifyToken } from "./_utils/jwt.ts";
+
 const PUBLIC_PATH_PATTERNS = [
   /^\/login(?:\/|$)/,
   /^\/api\/login(?:\/|$)/,
+  /^\/api\/auth\/login(?:\/|$)/,
   /^\/api\/auth\/register(?:\/|$)/,
 ];
 
@@ -106,40 +109,7 @@ async function authMiddleware(context: any) {
 }
 
 async function verifyTokenFromEnv(token: string, secret: string): Promise<any> {
-  const encoder = new TextEncoder();
-  const keyData = encoder.encode(secret);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    keyData,
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["verify"]
-  );
-
-  const parts = token.split(".");
-  if (parts.length !== 3) throw new Error("Invalid token format");
-
-  const decodeBase64Url = (str: string) => {
-    let base64 = str.replace(/-/g, "+").replace(/_/g, "/");
-    while (base64.length % 4) base64 += "=";
-    return atob(base64);
-  };
-
-  const headerPayload = decodeBase64Url(parts[0]) + "." + decodeBase64Url(parts[1]);
-  const signature = decodeBase64Url(parts[2]);
-
-  const data = encoder.encode(headerPayload);
-  const sigData = encoder.encode(signature);
-
-  const valid = await crypto.subtle.verify(
-    { name: "HMAC", hash: "SHA-256" },
-    key,
-    sigData
-  );
-
-  if (!valid) throw new Error("Invalid signature");
-
-  return JSON.parse(decodeBase64Url(parts[1]));
+  return verifyToken(token, secret);
 }
 
 async function i18nMiddleware(context: any) {

@@ -1,5 +1,6 @@
 import { jsonResponse } from "../_utils/response.ts";
 import { getDb } from "../_utils/db.ts";
+import { getUserFromRequest } from "../_utils/auth.ts";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json",
@@ -69,7 +70,8 @@ async function handleGet(request: Request, context: any): Promise<Response> {
 
   await ensureTables(db);
 
-  const userId = (context as any).user?.id;
+  const user = await getUserFromRequest(request, env);
+  const userId = user?.id;
   if (!userId) {
     return jsonResponse({ error: "Not authenticated" }, 401);
   }
@@ -137,7 +139,8 @@ async function handlePost(request: Request, context: any): Promise<Response> {
     return jsonResponse({ d1Available: false, data: {} });
   }
 
-  const userId = (context as any).user?.id;
+  const user = await getUserFromRequest(request, env);
+  const userId = user?.id;
   if (!userId) {
     return jsonResponse({ error: "Not authenticated" }, 401);
   }
@@ -190,7 +193,8 @@ async function handleDelete(request: Request, context: any): Promise<Response> {
     return jsonResponse({ d1Available: false });
   }
 
-  const userId = (context as any).user?.id;
+  const user = await getUserFromRequest(request, env);
+  const userId = user?.id;
   if (!userId) {
     return jsonResponse({ error: "Not authenticated" }, 401);
   }

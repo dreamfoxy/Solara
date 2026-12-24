@@ -23,38 +23,47 @@ export function isRemoteSyncEnabled() {
 }
 
 /** 用户身份相关 */
-export function setUserIdentity({ userId, token }) {
+function readIdentity(key) {
+    try {
+        return localStorage.getItem(key) || sessionStorage.getItem(key);
+    } catch {
+        try { return sessionStorage.getItem(key); } catch { return null; }
+    }
+}
+
+function clearIdentityKeys() {
+    try { localStorage.removeItem("solara_userId"); localStorage.removeItem("solara_token"); } catch {}
+    try { sessionStorage.removeItem("solara_userId"); sessionStorage.removeItem("solara_token"); } catch {}
+}
+
+export function setUserIdentity({ userId, token, remember = false }) {
     currentUserId = userId || null;
     currentToken = token || null;
+    // 记住我：localStorage（持久）；否则 sessionStorage（关闭浏览器失效）
+    clearIdentityKeys();
+    const store = remember ? localStorage : sessionStorage;
     if (currentUserId) {
-        localStorage.setItem("solara_userId", currentUserId);
+        store.setItem("solara_userId", currentUserId);
     }
     if (currentToken) {
-        localStorage.setItem("solara_token", currentToken);
+        store.setItem("solara_token", currentToken);
     }
 }
 
 export function getUserId() {
     if (currentUserId) return currentUserId;
-    try {
-        return localStorage.getItem("solara_userId");
-    } catch { return null; }
+    return readIdentity("solara_userId");
 }
 
 export function getToken() {
     if (currentToken) return currentToken;
-    try {
-        return localStorage.getItem("solara_token");
-    } catch { return null; }
+    return readIdentity("solara_token");
 }
 
 export function clearUserIdentity() {
     currentUserId = null;
     currentToken = null;
-    try {
-        localStorage.removeItem("solara_userId");
-        localStorage.removeItem("solara_token");
-    } catch {}
+    clearIdentityKeys();
 }
 
 /** 带 user_id 前缀的本地存储 key */

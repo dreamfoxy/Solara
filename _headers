@@ -1,0 +1,16 @@
+# 强制 HTML 页面不缓存，避免部署后浏览器显示旧版本
+/login
+  Cache-Control: no-store, no-cache, must-revalidate
+
+/index.html
+  Cache-Control: no-store, no-cache, must-revalidate
+
+/*.html
+  Cache-Control: no-store, no-cache, must-revalidate
+
+# 静态资源带版本化缓存，但允许重新验证
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate

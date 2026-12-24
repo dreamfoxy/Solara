@@ -12,6 +12,24 @@
   <script src="js/i18n.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* 登录页变量映射：主题 tokens 使用 --primary-color 等命名，此处补齐登录页所需变量 */
+    :root {
+      --card-bg: #ffffff;
+      --input-bg: #f3f5f8;
+      --text-secondary: rgba(60, 60, 67, 0.75);
+      --text-muted: rgba(60, 60, 97, 0.45);
+      --accent-color: var(--primary-color, #10a37f);
+      --error-color: var(--warning-color, #ff3b30);
+    }
+    .dark-mode, .dark {
+      --card-bg: #1e1f22;
+      --input-bg: #2a2c30;
+      --text-secondary: rgba(235, 235, 245, 0.72);
+      --text-muted: rgba(235, 235, 245, 0.42);
+      --accent-color: var(--palette-accent, #34d1b6);
+    }
+    body.login-page { background: var(--bg-gradient, #eef2f5); }
     html.login-page-root { height: 100dvh; font-size: 16px; -webkit-text-size-adjust: 100%; overflow: hidden; }
     body.login-page {
       min-height: 100dvh; width: 100vw; font-family: var(--font-main); color: var(--text-color);
@@ -60,6 +78,8 @@
     }
     .form-input:focus { border-color: var(--accent-color); box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1); }
     .form-input::placeholder { color: var(--text-muted); }
+    .remember-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); margin: 4px 0 8px; cursor: pointer; user-select: none; }
+    .remember-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent-color); cursor: pointer; }
     .btn-login {
       width: 100%; padding: 12px; font-size: 16px; font-weight: 600; font-family: inherit;
       background: var(--accent-color); color: #ffffff; border: none; border-radius: 12px;
@@ -105,6 +125,10 @@
         <label class="form-label" for="loginPassword">密码</label>
         <input type="password" id="loginPassword" class="form-input" placeholder="请输入密码" autocomplete="current-password">
       </div>
+      <label class="remember-row">
+        <input type="checkbox" id="rememberMe">
+        <span>记住我（7 天内免登录）</span>
+      </label>
       <button class="btn-login" id="btnLogin">登录</button>
       <div class="switch-text">
         没有账号？<a id="goToRegister">立即注册</a>
@@ -164,6 +188,7 @@
     async function handleLogin() {
       const username = document.getElementById("loginUsername").value.trim();
       const password = document.getElementById("loginPassword").value;
+      const rememberMe = document.getElementById("rememberMe").checked;
       const btn = document.getElementById("btnLogin");
       if (!username || !password) { showError("loginError", "请输入用户名和密码"); return; }
       btn.disabled = true;
@@ -172,14 +197,17 @@
         const res = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username, password, rememberMe }),
         });
         const data = await res.json();
         if (!res.ok) { showError("loginError", data.error || "登录失败"); return; }
-        // 保存 token 和 userId
-        localStorage.setItem("solara_token", data.token || "");
-        localStorage.setItem("solara_userId", data.user.id);
-        // 尝试从 Set-Cookie 读取 token（服务端已设置 HttpOnly cookie，前端无法读取，但 API 响应里有 user 信息）
+        // 记住我：存 localStorage（持久 7 天）；否则存 sessionStorage（关闭浏览器失效）
+        const store = data.rememberMe ? localStorage : sessionStorage;
+        const other = data.rememberMe ? sessionStorage : localStorage;
+        other.removeItem("solara_token");
+        other.removeItem("solara_userId");
+        store.setItem("solara_token", data.token || "");
+        store.setItem("solara_userId", data.user.id);
         window.location.href = "/index.html";
       } catch (err) {
         showError("loginError", "网络错误，请稍后重试");

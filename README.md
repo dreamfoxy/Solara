@@ -124,10 +124,12 @@ solara/
 
 ## 🔒 安全说明
 
-- 密码使用 PBKDF2（100,000 次迭代） + HMAC-SHA-256 存储，不存在明文密码
-- JWT 使用 HMAC-SHA-256 签名，默认 48 小时过期
-- Token 以 HttpOnly Cookie 形式存储，前端 JS 无法读取，防止 XSS 窃取
+- 密码使用 PBKDF2-HMAC-SHA-256（600,000 次迭代） + 每用户独立随机盐存储，不存在明文密码；旧版固定盐哈希会在登录成功后自动升级
+- JWT 使用 HMAC-SHA-256 签名，默认 48 小时过期（记住我 7 天）
+- Token 仅通过 HttpOnly Cookie 下发（HTTPS 下附加 Secure），响应体不返回 token，前端 JS 无法读取
 - 所有存储 API 均强制按 `user_id` 过滤，防止越界访问其他用户数据
+- 封面取色接口 `/palette` 仅允许 http/https 公网地址，拒绝 localhost/私网/链路本地地址，限制重定向次数与响应体大小（5MB），防止 SSRF
+- Node 独立服务器仅暴露前端资源目录（`css/`、`js/` 及图标/清单文件），不会暴露 `server/`、`functions/` 等后端源码
 
 ---
 

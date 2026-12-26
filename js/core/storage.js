@@ -36,17 +36,14 @@ function clearIdentityKeys() {
     try { sessionStorage.removeItem("solara_userId"); sessionStorage.removeItem("solara_token"); } catch {}
 }
 
-export function setUserIdentity({ userId, token, remember = false }) {
+export function setUserIdentity({ userId, remember = false }) {
     currentUserId = userId || null;
-    currentToken = token || null;
     // 记住我：localStorage（持久）；否则 sessionStorage（关闭浏览器失效）
+    // 注意：JWT 只存在于 HttpOnly Cookie 中，前端不保存、也读不到 token
     clearIdentityKeys();
     const store = remember ? localStorage : sessionStorage;
     if (currentUserId) {
         store.setItem("solara_userId", currentUserId);
-    }
-    if (currentToken) {
-        store.setItem("solara_token", currentToken);
     }
 }
 
@@ -56,8 +53,8 @@ export function getUserId() {
 }
 
 export function getToken() {
-    if (currentToken) return currentToken;
-    return readIdentity("solara_token");
+    // 兼容旧接口：Token 已改为 HttpOnly Cookie，前端不再持有
+    return null;
 }
 
 export function clearUserIdentity() {
@@ -136,12 +133,8 @@ export function createPersistentStorageClient() {
     };
 
     const buildAuthHeaders = () => {
-        const headers = { "Content-Type": "application/json" };
-        const token = getToken();
-        if (token) {
-            headers["Authorization"] = `Bearer ${token}`;
-        }
-        return headers;
+        // 同源请求会自动携带 HttpOnly Cookie，无需也不应再拼接 Authorization
+        return { "Content-Type": "application/json" };
     };
 
     const getItems = async (keys = []) => {

@@ -3,6 +3,7 @@
  */
 
 import { API } from "../constants.js";
+import { escapeHtml } from "../core/escape.js";
 
 export function parseLyrics(lyricText, state) {
     const lines = lyricText.split('\n');
@@ -122,7 +123,7 @@ export function scrollToCurrentLyric(element, containerOverride, dom, smooth = t
 
 export function displayLyrics(state, dom) {
     const lyricsHtml = state.lyricsData.map((lyric, index) =>
-        `<div data-time="${lyric.time}" data-index="${index}">${lyric.text}</div>`
+        `<div data-time="${escapeHtml(lyric.time)}" data-index="${index}">${escapeHtml(lyric.text)}</div>`
     ).join("");
     setLyricsContentHtml(lyricsHtml, dom);
     if (dom.lyrics) {

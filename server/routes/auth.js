@@ -1,21 +1,29 @@
 /**
- * 认证中间件 —— 移植自 functions/_middleware.ts（authMiddleware 部分）
+ * 认证中间件
  *
- * 逻辑完全一致：
- *   - 公开路径（/login, /api/login, 静态资源文件）直接放行
- *   - 其余路径检查 cookie auth === btoa(PASSWORD)
- *   - 验证失败则重定向到 /login
+ * 两种模式（与 Cloudflare Pages Functions 版本行为对齐）：
+ *   1. 多用户模式（配置了 JWT_SECRET 或已有用户注册）：
+ *      校验 HttpOnly Cookie `token` 或 Authorization: Bearer <jwt>，通过后 req.user = { id, username }
+ *   2. 单密码模式（兼容旧部署，未配置 JWT_SECRET 且未启用多用户）：
+ *      Cookie `auth` === base64(PASSWORD)
  */
+
+'use strict';
+
+const { verifyToken, resolveJwtSecret } = require('../lib/auth');
 
 const PUBLIC_PATH_PATTERNS = [
   /^\/login(?:\/|$)/,
+  /^\/register\.html$/,
   /^\/api\/login(?:\/|$)/,
+  /^\/api\/auth\/(?:login|register|logout)(?:\/|$)/,
 ];
 
+// 静态资源后缀：允许匿名访问（登录页需要加载 css/js，PWA 需要 manifest.json）。
+// 后端代码通过静态目录收口隔离（见 server/index.js），不依赖后缀过滤。
 const PUBLIC_FILE_EXTENSIONS = new Set([
-  '.css', '.js', '.png', '.svg', '.jpg', '.jpeg',
-  '.gif', '.webp', '.ico', '.txt', '.map', '.json',
-  '.woff', '.woff2',
+  '.css', '.js', '.json', '.png', '.svg', '.jpg', '.jpeg',
+  '.gif', '.webp', '.ico', '.txt', '.map', '.woff', '.woff2',
 ]);
 
 function hasPublicExtension(pathname) {
@@ -31,29 +39,66 @@ function isPublicPath(pathname) {
   );
 }
 
+function isApiRequest(pathname) {
+  return (
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/proxy') ||
+    pathname.startsWith('/palette')
+  );
+}
+
+function extractToken(req) {
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const cookieToken = req.cookies && typeof req.cookies.token === 'string' ? req.cookies.token : '';
+  return bearer || cookieToken || '';
+}
+
 /**
- * @param {string|null} password - 来自环境变量 PASSWORD
+ * @param {{ password?: string|null, multiuser?: boolean }} options
  * @returns {import('express').RequestHandler}
  */
-module.exports = function createAuthMiddleware(password) {
+module.exports = function createAuthMiddleware(options = {}) {
+  const password = typeof options.password === 'string' ? options.password : null;
+  const multiuser = Boolean(options.multiuser);
+  const jwtSecret = multiuser ? resolveJwtSecret() : null;
+
   return (req, res, next) => {
-    // 未配置密码时，全部放行
-    if (typeof password !== 'string') return next();
+    const pathname = req.path || '/';
 
     // 公开路径直接放行
-    if (isPublicPath(req.path)) return next();
+    if (isPublicPath(pathname)) return next();
 
-    // 验证 cookie（与 Cloudflare 版本完全一致：cookie auth = btoa(password)）
+    // 多用户模式：JWT 认证
+    if (multiuser) {
+      const token = extractToken(req);
+      if (token) {
+        try {
+          const payload = verifyToken(token, jwtSecret);
+          if (payload && payload.userId) {
+            req.user = { id: payload.userId, username: payload.username };
+            return next();
+          }
+        } catch {
+          // 落入下方未认证处理
+        }
+      }
+      if (isApiRequest(pathname)) {
+        return res.status(401).json({ error: 'Unauthorized', message: 'Login required' });
+      }
+      return res.redirect(302, '/login');
+    }
+
+    // 单密码模式：未配置密码时全部放行
+    if (password === null) return next();
+
     const cookieAuth = req.cookies && req.cookies.auth;
     const expected = Buffer.from(password).toString('base64'); // 等价于 btoa(password)
     if (cookieAuth && cookieAuth === expected) return next();
 
-    // 验证失败：API 请求返回 401 JSON，杜绝返回 HTML 导致前端 JSON 解析崩溃
-    if (req.path.startsWith('/proxy') || req.path.startsWith('/api/') || req.path.startsWith('/palette')) {
+    if (isApiRequest(pathname)) {
       return res.status(401).json({ error: 'Unauthorized', message: 'Login required' });
     }
-
-    // 页面请求重定向到登录页
     return res.redirect(302, '/login');
   };
 };

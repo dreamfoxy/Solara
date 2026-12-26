@@ -11,8 +11,13 @@ services:
       # 配合 Nginx 反向代理时，映射到 Nginx 上游端口即可（默认 8080）
       - "8080:8787"
     environment:
-      # ── 必填：登录密码（留空则关闭密码保护，任何人可访问）──────────────────
-      - PASSWORD=your_secure_password_here
+      # ── 多用户模式：设置 JWT_SECRET 即启用（推荐）──────────────────────────
+      # 启用后使用 /api/auth/register + /api/auth/login（用户名+密码），JWT 走 HttpOnly Cookie
+      - JWT_SECRET=change_me_to_a_long_random_string
+
+      # ── 单密码模式（向后兼容）：未设置 JWT_SECRET 时生效 ────────────────────
+      # 留空则关闭密码保护，任何人可访问
+      # - PASSWORD=your_secure_password_here
 
       # ── 可选：音乐聚合 API 地址 ────────────────────────────────────────────
       # 当默认节点被你的服务器 IP 封锁时，可替换为以下备用地址：

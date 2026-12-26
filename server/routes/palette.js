@@ -12,6 +12,7 @@
 const { Router } = require('express');
 const path = require('path');
 const cache = require('../cache');
+const { fetchSafeImage, validateImageUrl } = require('../lib/safe-image');
 
 // jpeg-decoder.js 是 ESM 模块（export default），Node.js 需用动态 import()
 // 用一个 Promise 缓存，确保只 import 一次
@@ -329,6 +330,12 @@ module.exports = function createPaletteRouter() {
       return res.status(400).json({ error: 'Invalid image URL' });
     }
 
+    // 基础 URL 校验（协议 / 主机白名单 / 字面量 IP），防止 SSRF
+    const preliminary = await validateImageUrl(target.toString());
+    if (!preliminary.ok) {
+      return res.status(preliminary.status).json({ error: preliminary.error });
+    }
+
     const cacheKey = `palette:v3:${target.toString()}`;
 
     // ── Cache HIT ────────────────────────────────────────────────────────────
@@ -342,29 +349,13 @@ module.exports = function createPaletteRouter() {
       }).send(cached.body);
     }
 
-    // ── Fetch 上游图片（无 Cloudflare 专有选项）────────────────────────────────
-    let upstream;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-    try {
-      upstream = await fetch(target.toString(), { signal: controller.signal });
-    } catch (err) {
-      console.error('[Palette fetch]', err);
-      return res.status(502).json({ error: 'Failed to fetch image' });
-    } finally {
-      clearTimeout(timeoutId);
+    // ── 安全抓取上游图片（SSRF 防护 + 重定向逐跳校验 + 5MB 大小限制）──────────
+    const fetched = await fetchSafeImage(target.toString());
+    if (!fetched.ok) {
+      return res.status(fetched.status).json({ error: fetched.error });
     }
-
-    if (!upstream.ok) {
-      return res.status(upstream.status).json({ error: `Upstream request failed with status ${upstream.status}` });
-    }
-
-    const contentType = upstream.headers.get('content-type') || '';
-    if (!contentType.startsWith('image/')) {
-      return res.status(415).json({ error: 'Unsupported content type' });
-    }
-
-    const buffer = await upstream.arrayBuffer();
+    const buffer = fetched.buffer;
+    const contentType = fetched.contentType;
 
     try {
       const palette = await buildPalette(buffer, contentType);

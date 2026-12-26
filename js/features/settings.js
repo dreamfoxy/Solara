@@ -4,6 +4,7 @@
 
 import { EXPLORE_RADAR_GENRES, DEFAULT_RADAR_GENRES } from "../constants.js";
 import { safeGetLocalStorage, safeSetLocalStorage, persistStorageItems } from "../core/storage.js";
+import { escapeHtml } from "../core/escape.js";
 import { toggleDebugMode } from "../visual/spotlight.js";
 import { updateAllTabsIndicators } from "./playlist.js";
 
@@ -30,7 +31,7 @@ export function showNotification(message, type = "success", dom = null) {
     const iconHtml = NOTIFICATION_ICONS[type] || NOTIFICATION_ICONS.info;
     notification.innerHTML = `
         <span class="notification-icon notification-icon--${type}" aria-hidden="true">${iconHtml}</span>
-        <span class="notification-message">${message}</span>
+        <span class="notification-message">${escapeHtml(message)}</span>
     `;
     notification.className = `notification notification--${type} ${type}`;
 
@@ -107,10 +108,12 @@ export function renderGenreList(dom, state = null) {
     dom.radarGenreList.innerHTML = EXPLORE_RADAR_GENRES.map(genre => {
         const isChecked = selectedGenres.includes(genre) ? "checked" : "";
         const label = (typeof window !== "undefined" && typeof window.t === "function") ? window.t(genre) : genre;
+        const safeGenre = escapeHtml(genre);
+        const safeLabel = escapeHtml(label);
         return `
         <div class="genre-item">
-            <input type="checkbox" id="genre-${genre}" value="${genre}" ${isChecked}>
-            <label for="genre-${genre}" class="genre-label">${label}</label>
+            <input type="checkbox" id="genre-${safeGenre}" value="${safeGenre}" ${isChecked}>
+            <label for="genre-${safeGenre}" class="genre-label">${safeLabel}</label>
         </div>
         `;
     }).join("");

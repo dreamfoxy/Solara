@@ -18,13 +18,11 @@ import {
     parseJSON,
     cloneSearchResults,
     sanitizeStoredSearchState,
-    getUserId,
-    getToken
+    getUserId
 } from "./core/storage.js";
 
-// 1. 读取登录身份（优先内存，其次 localStorage）
+// 1. 读取登录身份（优先内存，其次 localStorage；Token 在 HttpOnly Cookie 中，前端不可读）
 const savedUserId = getUserId();
-const savedToken = getToken();
 
 // 2. 初始化读取本地缓存状态（已在 storage.js 中按 user_id 隔离 key）
 const savedPlaylistSongs = (() => {
@@ -128,8 +126,7 @@ const savedRadarSettings = (() => {
 export const state = {
     // 多用户身份
     userId: savedUserId || null,
-    token: savedToken || null,
-    isAuthenticated: Boolean(savedUserId && savedToken),
+    isAuthenticated: Boolean(savedUserId),
 
     radarSettings: savedRadarSettings,
     onlineSongs: [],

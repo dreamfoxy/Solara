@@ -3,6 +3,7 @@
  */
 
 import { FAVORITE_EXPORT_VERSION } from "../constants.js";
+import { escapeHtml } from "../core/escape.js";
 import { getSongKey, sanitizeImportedSong } from "./playlist.js";
 import { resetPlayerToIdle } from "../core/audio.js";
 import { showNotification } from "./settings.js";
@@ -165,11 +166,14 @@ export function renderFavorites(state, dom) {
             : (song.artist || "未知艺术家");
         const isCurrent = state.currentList === "favorite" && index === state.currentFavoriteIndex;
         const songKey = getSongKey(song) || `favorite-${index}`;
+        const safeName = escapeHtml(song.name);
+        const safeArtist = escapeHtml(artistValue);
+        const safeKey = escapeHtml(songKey);
         return `
-        <div class="playlist-item${isCurrent ? " current" : ""}" data-index="${index}" role="button" tabindex="0" aria-label="播放 ${song.name}" data-favorite-key="${songKey}">
+        <div class="playlist-item${isCurrent ? " current" : ""}" data-index="${index}" role="button" tabindex="0" aria-label="播放 ${safeName}" data-favorite-key="${safeKey}">
             <div class="playlist-item-info">
-                <span class="playlist-item-title">${song.name}</span>
-                <span class="playlist-item-artist"> - ${artistValue}</span>
+                <span class="playlist-item-title">${safeName}</span>
+                <span class="playlist-item-artist"> - ${safeArtist}</span>
             </div>
             <div class="playlist-item-actions" role="toolbar" aria-label="歌曲操作">
                 <button class="favorite-item-action favorite-item-action--add" type="button" data-favorite-action="add" data-index="${index}" title="添加到播放列表" aria-label="添加到播放列表">

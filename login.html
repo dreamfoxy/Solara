@@ -190,7 +190,7 @@
       const password = document.getElementById("loginPassword").value;
       const rememberMe = document.getElementById("rememberMe").checked;
       const btn = document.getElementById("btnLogin");
-      if (!username || !password) { showError("loginError", "请输入用户名和密码"); return; }
+      if (!password) { showError("loginError", "请输入密码"); return; }
       btn.disabled = true;
       btn.textContent = "登录中...";
       try {
@@ -202,12 +202,11 @@
         const data = await res.json();
         if (!res.ok) { showError("loginError", data.error || "登录失败"); return; }
         // 记住我：存 localStorage（持久 7 天）；否则存 sessionStorage（关闭浏览器失效）
+        // JWT 由服务端写入 HttpOnly Cookie，前端只保存非敏感的 userId 用于本地数据隔离
         const store = data.rememberMe ? localStorage : sessionStorage;
         const other = data.rememberMe ? sessionStorage : localStorage;
-        other.removeItem("solara_token");
         other.removeItem("solara_userId");
-        store.setItem("solara_token", data.token || "");
-        store.setItem("solara_userId", data.user.id);
+        store.setItem("solara_userId", (data.user && data.user.id) || "local");
         window.location.href = "/index.html";
       } catch (err) {
         showError("loginError", "网络错误，请稍后重试");

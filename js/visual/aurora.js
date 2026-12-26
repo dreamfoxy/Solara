@@ -20,6 +20,7 @@ import {
     fetchPaletteData,
     extractPaletteFromCanvas
 } from "./palette.js";
+import { escapeHtml } from "../core/escape.js";
 
 let paletteAbortController = null;
 let backgroundTransitionTimer = null;
@@ -520,7 +521,7 @@ export function showAlbumCoverPlaceholder(dom, state) {
 export function setAlbumCoverImage(url, dom, state) {
     const safeUrl = toAbsoluteUrl(preferHttpsUrl(url));
     state.currentArtworkUrl = safeUrl;
-    dom.albumCover.innerHTML = `<img src="${safeUrl}" alt="专辑封面">`;
+    dom.albumCover.innerHTML = `<img src="${escapeHtml(safeUrl)}" alt="专辑封面">`;
     dom.albumCover.classList.remove("loading");
     if (typeof window.__SOLARA_UPDATE_MEDIA_METADATA === 'function') {
         window.__SOLARA_UPDATE_MEDIA_METADATA();

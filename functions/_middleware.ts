@@ -19,6 +19,14 @@ function hasPublicExtension(pathname: string): boolean {
   return PUBLIC_FILE_EXTENSIONS.has(extension);
 }
 
+function isApiRequest(pathname: string): boolean {
+  return (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/proxy") ||
+    pathname.startsWith("/palette")
+  );
+}
+
 function isPublicPath(pathname: string): boolean {
   return (
     PUBLIC_PATH_PATTERNS.some((pattern) => pattern.test(pathname)) ||
@@ -58,7 +66,7 @@ async function authMiddleware(context: any) {
       return context.next();
     }
 
-    if (pathname.startsWith("/proxy") || pathname.startsWith("/api/") || pathname.startsWith("/palette")) {
+    if (isApiRequest(pathname)) {
       return new Response(JSON.stringify({ error: "Unauthorized", message: "Login required" }), {
         status: 401,
         headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -82,7 +90,7 @@ async function authMiddleware(context: any) {
     || request.headers.get("cookie")?.match(/token=([^;]+)/)?.[1];
 
   if (!token) {
-    if (pathname.startsWith("/api/")) {
+    if (isApiRequest(pathname)) {
       return new Response(JSON.stringify({ error: "Unauthorized", message: "Login required" }), {
         status: 401,
         headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -96,7 +104,7 @@ async function authMiddleware(context: any) {
     payload = await verifyTokenFromEnv(token, env.JWT_SECRET);
     (context as any).user = { id: payload.userId, username: payload.username };
   } catch {
-    if (pathname.startsWith("/api/")) {
+    if (isApiRequest(pathname)) {
       return new Response(JSON.stringify({ error: "Unauthorized", message: "Invalid or expired token" }), {
         status: 401,
         headers: { "Content-Type": "application/json; charset=utf-8" },

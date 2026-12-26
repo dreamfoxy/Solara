@@ -1,7 +1,12 @@
 /**
- * 登录接口 —— 移植自 functions/api/login.ts
+ * 登录接口 —— 旧单密码模式（兼容保留）
  * POST /api/login
+ *
+ * 注意：多用户模式请使用 POST /api/auth/login（见 routes/auth-api.js）。
+ * 本接口在未配置 PASSWORD 时直接成功；配置了 PASSWORD 时签发 auth Cookie。
  */
+
+'use strict';
 
 const { Router } = require('express');
 
@@ -25,7 +30,8 @@ module.exports = function createLoginRouter(password) {
 
     if (providedPassword === password) {
       const encoded = Buffer.from(password).toString('base64'); // 等价于 btoa(password)
-      const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+      const proto = req.headers['x-forwarded-proto'];
+      const isHttps = req.secure || (proto && String(proto).split(',')[0].trim().toLowerCase() === 'https');
 
       const cookieParts = [
         `auth=${encoded}`,

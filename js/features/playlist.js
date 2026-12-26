@@ -4,6 +4,7 @@
 
 import { PLAYLIST_EXPORT_VERSION } from "../constants.js";
 import { safeSetLocalStorage, preferHttpsUrl } from "../core/storage.js";
+import { escapeHtml } from "../core/escape.js";
 import { resetPlayerToIdle } from "../core/audio.js";
 import { showNotification } from "./settings.js";
 
@@ -226,14 +227,17 @@ export function renderPlaylist(state, dom, callbacks = {}) {
             ? song.artist.join(", ")
             : (song.artist || "未知艺术家");
         const songKey = getSongKey(song) || `playlist-${index}`;
+        const safeName = escapeHtml(song.name);
+        const safeArtist = escapeHtml(artistValue);
+        const safeKey = escapeHtml(songKey);
         return `
-        <div class="playlist-item" data-index="${index}" role="button" tabindex="0" aria-label="播放 ${song.name}" data-favorite-key="${songKey}">
+        <div class="playlist-item" data-index="${index}" role="button" tabindex="0" aria-label="播放 ${safeName}" data-favorite-key="${safeKey}">
             <div class="playlist-item-info">
-                <span class="playlist-item-title">${song.name}</span>
-                <span class="playlist-item-artist"> - ${artistValue}</span>
+                <span class="playlist-item-title">${safeName}</span>
+                <span class="playlist-item-artist"> - ${safeArtist}</span>
             </div>
             <div class="playlist-item-actions" role="toolbar" aria-label="歌曲操作">
-                <button class="playlist-item-favorite favorite-toggle" type="button" data-playlist-action="favorite" data-index="${index}" data-favorite-key="${songKey}" title="收藏" aria-label="收藏">
+                <button class="playlist-item-favorite favorite-toggle" type="button" data-playlist-action="favorite" data-index="${index}" data-favorite-key="${safeKey}" title="收藏" aria-label="收藏">
                     <i class="fa-regular fa-heart"></i>
                 </button>
                 <button class="playlist-item-download" type="button" data-playlist-action="download" data-index="${index}" title="下载" aria-label="下载">

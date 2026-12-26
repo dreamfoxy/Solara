@@ -1,4 +1,5 @@
 import decodeJpeg from "./lib/vendor/jpeg-decoder.js";
+import { validateImageUrl, readResponseWithLimit } from "./_utils/safe-image.ts";
 
 const MAX_DIMENSION = 96;
 const TARGET_SAMPLE_COUNT = 2400;
@@ -389,6 +390,16 @@ export async function onRequest({ request }: { request: Request }): Promise<Resp
     });
   }
 
+  // SSRF 防护：仅允许 http/https，拒绝 localhost / 私网 / 链路本地地址
+  const validated = validateImageUrl(target.toString());
+  if (!validated.ok) {
+    return new Response(JSON.stringify({ error: validated.error }), {
+      status: 400,
+      headers: createJsonHeaders(400),
+    });
+  }
+  target = validated.url;
+
   const cache = caches.default;
   const cacheKey = new Request(request.url, request);
   const cachedResponse = await cache.match(cacheKey);
@@ -399,6 +410,7 @@ export async function onRequest({ request }: { request: Request }): Promise<Resp
   let upstream: Response;
   try {
     upstream = await fetch(target.toString(), {
+      redirect: "follow",
       cf: {
         cacheTtl: 3600,
         cacheEverything: true,
@@ -436,7 +448,14 @@ export async function onRequest({ request }: { request: Request }): Promise<Resp
     });
   }
 
-  const buffer = await upstream.arrayBuffer();
+  const limited = await readResponseWithLimit(upstream);
+  if (!limited.ok) {
+    return new Response(JSON.stringify({ error: limited.error }), {
+      status: limited.status,
+      headers: createJsonHeaders(limited.status),
+    });
+  }
+  const buffer = limited.buffer;
 
   try {
     const palette = await buildPalette(buffer, contentType);

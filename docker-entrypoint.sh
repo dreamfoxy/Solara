@@ -20,6 +20,9 @@ echo "Configuring environment variables for wrangler..."
 # 登录密码（_middleware.ts 读取 env.PASSWORD）
 write_var "PASSWORD" "$PASSWORD"
 
+# JWT 密钥（多用户模式；设置后 Node 服务器与 wrangler 均启用 JWT 认证）
+write_var "JWT_SECRET" "$JWT_SECRET"
+
 # 音乐 API 地址（functions/proxy.ts 读取 env.API_BASE_URL，未配置时 fallback 到默认节点）
 write_var "API_BASE_URL" "$API_BASE_URL"
 

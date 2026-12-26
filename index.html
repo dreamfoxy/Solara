@@ -701,9 +701,8 @@
       sessionStorage.removeItem("solara_userId");
     }
     function updateUserUI() {
-      const token = readId("solara_token");
       const userId = readId("solara_userId");
-      if (token && userId) {
+      if (userId) {
         userBtnText.textContent = "退出";
         userBtn.title = "退出登录";
         userBtn.onclick = async function() {
@@ -719,7 +718,21 @@
         };
       }
     }
+    // 页面刷新后 sessionStorage 可能已清空，但 HttpOnly Cookie 仍有效：用 /api/auth/me 恢复身份显示
+    async function syncUserUI() {
+      try {
+        const res = await fetch("/api/auth/me", { method: "GET" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.user && data.user.id) {
+            sessionStorage.setItem("solara_userId", data.user.id);
+          }
+        }
+      } catch (e) {}
+      updateUserUI();
+    }
     updateUserUI();
+    syncUserUI();
   })();
 </script>
 </body>
